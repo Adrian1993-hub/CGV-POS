@@ -1,0 +1,42 @@
+{
+  "name": "cgv-pos",
+  "version": "11.0.0-step0",
+  "description": "CGV POS 11.0 - Comerciales Garcia Vanegas",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "server": "node src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/paso0.test.js",
+    "dist": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "exceljs": "4.4.0"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "pa.cgv.pos",
+    "productName": "CGV POS",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**",
+      "public/**",
+      "assets/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    }
+  },
+  "author": "Comerciales Garcia Vanegas"
+}

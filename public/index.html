@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CGV POS - Prueba paso 0</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1b2430; --mut:#5d6b7c; --line:#d9dee5; --acc:#12355b; --ok:#1b7a43; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12161c; --card:#1b212a; --ink:#e8edf3; --mut:#9aa7b6; --line:#2d3743; --acc:#6aa5e0; --ok:#5fcf8d; --bad:#ff8a80; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:900px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:8px 0 4px; } h2 { font-size:16px; margin:0 0 10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; margin:12px 0; }
+  .mut { color:var(--mut); }
+  label { display:block; font-size:13px; color:var(--mut); }
+  input, select { width:100%; padding:8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); font:inherit; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  button, a.btn { display:inline-block; padding:9px 14px; border:0; border-radius:6px; background:var(--acc); color:#fff; font:inherit; cursor:pointer; text-decoration:none; }
+  @media (prefers-color-scheme: dark) { button, a.btn { color:#10161d; } }
+  table { width:100%; border-collapse:collapse; } th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); font-size:14px; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } pre { white-space:pre-wrap; margin:8px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>CGV POS 11.0 &middot; prueba del paso 0</h1>
+  <p class="mut">Comprueba tres cosas: que la base de datos guarda, que el telefono envia fotos por WiFi y que la exportacion a Factura Libre sale bien.</p>
+
+  <div class="card">
+    <h2>1. Telefono</h2>
+    <div id="ips" class="mut">Cargando...</div>
+  </div>
+
+  <div class="card">
+    <h2>2. Producto de prueba</h2>
+    <form id="f" class="grid">
+      <div><label>Codigo (SKU)</label><input name="sku" required></div>
+      <div><label>Nombre</label><input name="nombre" required></div>
+      <div><label>Precio</label><input name="precio" type="number" step="0.01" min="0" required></div>
+      <div><label>Impuesto</label>
+        <select name="impuesto"><option>ITBMS7</option><option>NOTAX</option><option>ITBMS10</option><option>ITBMS15</option></select></div>
+      <div><label>Unidad</label>
+        <select name="unidad"><option>und</option><option>kg</option><option>lb</option><option>l</option><option>m</option><option>m2</option><option>m3</option><option>Caja</option></select></div>
+      <div><label>Codigo de barras</label><input name="barcode" inputmode="numeric"></div>
+      <div style="align-self:end"><button>Guardar</button></div>
+    </form>
+    <table id="t"><thead><tr><th>SKU</th><th>Nombre</th><th>Precio</th><th>Impuesto</th><th>Unidad</th></tr></thead><tbody></tbody></table>
+  </div>
+
+  <div class="card">
+    <h2>3. Exportar a Factura Libre</h2>
+    <a class="btn" href="/api/export/factura-libre" download>Descargar plantilla llena (.xlsx)</a>
+    <pre id="msg" class="mut"></pre>
+  </div>
+
+  <div class="card">
+    <h2>Fotos recibidas</h2>
+    <div id="fotos" class="mut">Ninguna todavia.</div>
+  </div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+
+async function cargar() {
+  const e = await (await fetch('/api/estado')).json();
+  $('#ips').innerHTML = e.ips.length
+    ? 'En el telefono (misma WiFi) abre: ' + e.ips.map((ip) => '<b>http://' + esc(ip) + ':' + e.puerto + '/movil</b>').join(' &nbsp;o&nbsp; ')
+    : 'No se detecto red WiFi/LAN.';
+  const ps = await (await fetch('/api/productos')).json();
+  $('#t tbody').innerHTML = ps.map((p) => '<tr><td>' + esc(p.sku) + '</td><td>' + esc(p.nombre) + '</td><td>' + Number(p.precio).toFixed(2) + '</td><td>' + esc(p.impuesto) + '</td><td>' + esc(p.unidad) + '</td></tr>').join('');
+  const fs = await (await fetch('/api/fotos')).json();
+  if (fs.length) $('#fotos').textContent = fs.map((f) => f.creado + ' - ' + f.archivo + ' (' + Math.round(f.bytes / 1024) + ' KB)').join('\n');
+}
+
+$('#f').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const d = Object.fromEntries(new FormData(ev.target));
+  const r = await fetch('/api/productos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) });
+  const j = await r.json();
+  $('#msg').className = j.ok ? 'ok' : 'bad';
+  $('#msg').textContent = j.ok ? 'Guardado.' : j.error;
+  if (j.ok) { ev.target.reset(); cargar(); }
+});
+cargar(); setInterval(cargar, 5000);
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CGV - Foto de factura</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1b2430; --mut:#5d6b7c; --line:#d9dee5; --acc:#12355b; --ok:#1b7a43; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12161c; --card:#1b212a; --ink:#e8edf3; --mut:#9aa7b6; --line:#2d3743; --acc:#6aa5e0; --ok:#5fcf8d; --bad:#ff8a80; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:17px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+  main { padding:16px; max-width:480px; margin:0 auto; }
+  h1 { font-size:20px; } .mut { color:var(--mut); font-size:14px; }
+  label.btn { display:block; text-align:center; padding:18px; border-radius:10px; background:var(--acc); color:#fff; font-weight:600; margin:14px 0; }
+  @media (prefers-color-scheme: dark) { label.btn { color:#10161d; } }
+  input[type=file] { display:none; }
+  .item { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px; margin:8px 0; font-size:14px; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Foto de factura</h1>
+  <p class="mut">Toma la foto con buena luz, con toda la factura dentro y sin sombras. Se envia a la computadora del local por WiFi.</p>
+  <label class="btn">Tomar o elegir foto
+    <input id="foto" type="file" accept="image/*,application/pdf">
+  </label>
+  <div id="lista"></div>
+</main>
+<script>
+const lista = document.getElementById('lista');
+document.getElementById('foto').addEventListener('change', async (ev) => {
+  for (const f of ev.target.files) {
+    const div = document.createElement('div');
+    div.className = 'item';
+    div.textContent = 'Enviando ' + f.name + '...';
+    lista.prepend(div);
+    try {
+      const r = await fetch('/api/foto', { method: 'POST', headers: { 'Content-Type': f.type || 'application/octet-stream' }, body: f });
+      const j = await r.json();
+      div.className = 'item ' + (j.ok ? 'ok' : 'bad');
+      div.textContent = j.ok ? 'Recibida (' + Math.round(j.bytes / 1024) + ' KB)' : 'Error: ' + j.error;
+    } catch (e) {
+      div.className = 'item bad';
+      div.textContent = 'No se pudo enviar. Revisa que estes en la misma WiFi.';
+    }
+  }
+  ev.target.value = '';
+});
+</script>
+</body>
+</html>
