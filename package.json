@@ -32,10 +32,8 @@
       "public/**",
       "assets/**",
       "package.json",
-      "!node_modules/tesseract.js-core/*.js",
-      "node_modules/tesseract.js-core/index.js",
-      "node_modules/tesseract.js-core/*lstm*.js",
-      "!node_modules/@tesseract.js-data/spa/4.0.0/**"
+      "!node_modules/@tesseract.js-data/spa/4.0.0/**",
+      "!node_modules/tesseract.js-core/*.wasm.js"
     ],
     "win": {
       "target": "nsis"
