@@ -1,31 +1,31 @@
-# CGV POS 11.0
+# CGV POS 11
 
-Punto de venta y control de inventario de Comerciales García Vanegas (Aserrío de Gariché, Bugaba, Chiriquí).
-Programa de Windows (Electron + SQLite). Los teléfonos se conectan por la WiFi del local, sin instalar nada.
+Punto de venta e inventario de Comerciales García Vanegas. Programa de Windows (Electron + SQLite); los teléfonos se conectan por la WiFi del local, sin instalar nada. Funciona sin internet.
 
-## Estado: paso 0 (prueba mínima)
+## Empezar
 
-- Base de datos SQLite en un solo archivo (`node:sqlite`, sin módulos nativos).
-- Servidor local con página para la PC (`/`) y página para el teléfono (`/movil`) que envía fotos de facturas.
-- Exportador a Factura Libre: llena la plantilla oficial `assets/plantilla_productos_FL.xlsx`
-  (hoja `Productos`, 10 columnas) y valida contra su hoja `Valores Permitidos`.
-- Respaldo consistente de la base (`VACUUM INTO`).
+1. Descargue el instalador: pestaña **Actions** → *Instalador Windows* → la corrida más reciente en verde → **CGV-POS-instalador** (abajo). Descomprima y ejecute el `.exe`. Windows puede avisar "editor desconocido" porque no está firmado: *Más información → Ejecutar de todas formas*.
+2. Al abrir, cree el administrador y su PIN. No hay PIN de fábrica.
+3. **Ajustes**: ponga una segunda carpeta de respaldo (Google Drive) y cree los usuarios.
+4. En el teléfono abra la dirección que sale en **Inicio**. Si no carga, permita *CGV POS* en el Firewall de Windows para redes privadas.
 
-Pendiente de verificar en la PC real: que `node:sqlite` funcione dentro de Electron en Windows 10, y la cámara en iPhone.
+## Reglas
 
-## Uso en desarrollo
+- El precio se escribe sin ITBMS; el impuesto se suma al cobrar.
+- Ninguna factura de proveedor cambia el inventario hasta que una persona la aprueba.
+- XML: exacto. PDF digital: se lee y se comprueba que las líneas sumen el total. Foto, PDF escaneado y QR: quedan en la bandeja y las líneas se escriben viendo la imagen.
+- Anular deja rastro y devuelve inventario, costo y dinero. Un cierre de caja ya hecho no se altera: el dinero devuelto sale de la caja de hoy.
+- Si se olvida cerrar la caja, queda "sin contar" hasta que alguien cuente.
+- Los comprobantes que imprime son **no fiscales**; lo fiscal lo emite Factura Libre.
 
-```
-npm install
-npm test
-npm run server     # http://localhost:3030
-npm start          # ventana de escritorio (Electron)
-```
+## Código
 
-Los datos van a `./data` (ignorado por git). En la app instalada van a la carpeta de usuario de Windows.
-Esta versión de prueba no tiene contraseña: usarla solo con datos de prueba y en una red WiFi de confianza.
+| Carpeta | Qué hay |
+|---|---|
+| `src/core` | Base de datos, respaldos y reglas del negocio |
+| `src/facturas` | Lectura de XML y PDF, bandeja y emparejamiento |
+| `src/export` | Factura Libre y Excel Administrativo |
+| `public` | Pantallas de PC y teléfono |
+| `test` | Pruebas (`npm test`). Todos los datos son inventados |
 
-## Instalador de Windows
-
-GitHub Actions → "Instalador Windows" → Run workflow → descargar el artefacto `CGV-POS-instalador`.
-(Flujo sin probar todavía.)
+`npm install`, `npm test`, `npm start`. **No suba aquí bases de datos, facturas reales ni el Excel Administrativo.**

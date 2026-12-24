@@ -77,7 +77,7 @@ function validar(productos, permitidos) {
         err(campo, `Valor "${f[campo]}" no permitido (use: ${permitidos[campo].join(', ')})`);
       }
     }
-    if (f.barcode && !/^\d{6,14}$/.test(f.barcode)) err('barcode', 'Codigo de barras debe ser solo digitos (6 a 14)');
+    if (f.barcode && !/^\d{6,20}$/.test(f.barcode)) err('barcode', 'Codigo de barras debe ser solo digitos (6 a 20)');
     filas.push(f);
   });
   return { filas, errores };
@@ -107,4 +107,13 @@ async function exportarProductos(productos, opciones = {}) {
   return { ok: true, buffer, total: filas.length };
 }
 
-module.exports = { exportarProductos, validar, cargarPlantilla, leerPermitidos, formatoPrecio, COLUMNAS };
+// De producto del POS a fila de Factura Libre. El precio va sin ITBMS; FL aplica el impuesto.
+// OJO: no lleva existencias ni costo porque la plantilla de FL no tiene esas columnas.
+function desdePos(p) {
+  const cat = p.es_servicio ? 'Servicios' : p.categoria === 'Ferretería' ? 'Hardware' : 'Productos';
+  const barras = [...(p.codigos || []).filter((c) => c.factor === 1).map((c) => c.codigo), p.sku].find((c) => /^\d{6,20}$/.test(c)) || '';
+  return { sku: p.sku, nombre: p.nombre, descripcion: p.descripcion, categoria: cat, esServicio: !!p.es_servicio, precio: (p.precio_c / 100).toFixed(2),
+    moneda: 'USD', impuesto: p.itbms ? 'ITBMS' + p.itbms : 'NOTAX', unidad: p.unidad, barcode: barras };
+}
+
+module.exports = { desdePos, exportarProductos, validar, cargarPlantilla, leerPermitidos, formatoPrecio, COLUMNAS };
