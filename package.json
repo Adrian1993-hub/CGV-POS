@@ -1,6 +1,6 @@
 {
   "name": "cgv-pos",
-  "version": "11.0.0-beta.1",
+  "version": "11.0.0-beta.2",
   "description": "CGV POS 11.0 - Comerciales Garcia Vanegas",
   "main": "src/main.js",
   "private": true,
@@ -11,9 +11,11 @@
     "dist": "electron-builder --win --publish never"
   },
   "dependencies": {
+    "@tesseract.js-data/spa": "^1.0.0",
     "exceljs": "4.4.0",
     "fast-xml-parser": "^5.12.1",
-    "pdfjs-dist": "^6.5.438"
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "electron": "45.7.0",
@@ -29,7 +31,11 @@
       "src/**",
       "public/**",
       "assets/**",
-      "package.json"
+      "package.json",
+      "!node_modules/tesseract.js-core/*.js",
+      "node_modules/tesseract.js-core/index.js",
+      "node_modules/tesseract.js-core/*lstm*.js",
+      "!node_modules/@tesseract.js-data/spa/4.0.0/**"
     ],
     "win": {
       "target": "nsis"

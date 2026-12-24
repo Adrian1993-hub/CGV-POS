@@ -102,6 +102,9 @@ CREATE TABLE bandeja (
   estado TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente','aprobada','descartada')),
   datos TEXT NOT NULL, entrada_id INTEGER REFERENCES entradas(id), usuario_id INTEGER);
 CREATE INDEX i_bandeja_hash ON bandeja(hash);
+`, `
+-- Si el negocio cobraba ITBMS al momento de esa venta (para reimprimir el comprobante correcto).
+ALTER TABLE ventas ADD COLUMN cobra_itbms INTEGER NOT NULL DEFAULT 1;
 `];
 
 function configurar(db) {

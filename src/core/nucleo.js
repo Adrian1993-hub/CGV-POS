@@ -314,19 +314,21 @@ class Nucleo {
   }
 
   // ================= Ventas =================
-  // El precio de lista va SIN ITBMS (igual que la v10); el impuesto se suma por linea.
+  // El precio de lista va SIN ITBMS. El impuesto solo se suma si el negocio es contribuyente;
+  // cada venta guarda la tasa que uso, asi cambiar de regimen no altera ventas viejas.
   cotizar(items) {
     exigir(Array.isArray(items) && items.length, 'El carrito está vacío');
+    const cobra = this.cobraItbms();
     const lineas = items.map((i) => {
       const p = this.buscarId('productos', i.producto_id, 'El producto'); exigir(p.activo, `${p.nombre} está desactivado`);
       const cantidad = r3(numero(i.cantidad, `Cantidad de ${p.nombre}`, { mayorQue: 0 }));
       exigir(p.tipo_venta !== 'unidad' || Number.isInteger(cantidad) || p.unidad !== 'und', `${p.nombre} se vende por unidad entera`);
       const precio_c = p.tipo_venta === 'variable' ? enteroC(i.precio_c, `Precio de ${p.nombre}`, { min: 1 }) : this.precioVigente(p);
-      const sub_c = Math.round(r4(cantidad * precio_c)), itbms_c = Math.round(r4(sub_c * p.itbms / 100));
-      return { producto_id: p.id, sku: p.sku, nombre: p.nombre, cantidad, precio_c, itbms: p.itbms, sub_c, itbms_c, costo: p.costo };
+      const sub_c = Math.round(r4(cantidad * precio_c)), itbms = cobra ? p.itbms : 0, itbms_c = Math.round(r4(sub_c * itbms / 100));
+      return { producto_id: p.id, sku: p.sku, nombre: p.nombre, cantidad, precio_c, itbms, sub_c, itbms_c, costo: p.costo };
     });
     const sub_c = lineas.reduce((a, l) => a + l.sub_c, 0), itbms_c = lineas.reduce((a, l) => a + l.itbms_c, 0);
-    return { lineas, sub_c, itbms_c, total_c: sub_c + itbms_c };
+    return { lineas, sub_c, itbms_c, total_c: sub_c + itbms_c, cobra_itbms: cobra };
   }
   vender(u, d) {
     const caja = this._exigirCaja();
@@ -355,7 +357,7 @@ class Nucleo {
         exigir(recibido >= T, 'El efectivo recibido es menor que el total'); cambio = recibido - T; pagos = { efectivo: T };
       } else { exigir(METODOS.includes(metodo), 'Método de pago inválido'); pagos = { [metodo]: T }; }
 
-      const id = this.b.insertar('ventas', { ts: this.ahora(), fecha: this.hoy(), caja_id: caja.id, usuario_id: u.id, cliente_id: cliente ? cliente.id : null, metodo, sub_c: q.sub_c, itbms_c: q.itbms_c, total_c: T, recibido_c: recibido, cambio_c: cambio, referencia: texto(d.referencia), notas: texto(d.notas), clave: d.clave ? String(d.clave) : null });
+      const id = this.b.insertar('ventas', { ts: this.ahora(), fecha: this.hoy(), caja_id: caja.id, usuario_id: u.id, cliente_id: cliente ? cliente.id : null, metodo, sub_c: q.sub_c, itbms_c: q.itbms_c, total_c: T, recibido_c: recibido, cambio_c: cambio, referencia: texto(d.referencia), notas: texto(d.notas), clave: d.clave ? String(d.clave) : null, cobra_itbms: q.cobra_itbms ? 1 : 0 });
       for (const l of q.lineas) { this.b.insertar('venta_items', { venta_id: id, ...l }); this._mover(u, l.producto_id, 'venta', -l.cantidad, l.costo, 'venta', id); }
       for (const [m, v] of Object.entries(pagos)) this.b.insertar('venta_pagos', { venta_id: id, metodo: m, monto_c: v });
       if (metodo === 'credito') {
@@ -431,15 +433,17 @@ class Nucleo {
       const p = this.buscarId('productos', i.producto_id, `Línea ${n + 1}: el producto`); exigir(!p.es_servicio, `${p.nombre} es un servicio`);
       const bultos = r3(numero(i.bultos, `Línea ${n + 1}: cantidad`)), factor = numero(i.factor || 1, `Línea ${n + 1}: unidades por bulto`, { mayorQue: 0 });
       const costo_bulto = numero(i.costo_bulto, `Línea ${n + 1}: costo`);
-      return { producto_id: p.id, sku: p.sku, nombre: p.nombre, descripcion: texto(i.descripcion), bultos, factor, cantidad: r3(bultos * factor), costo_unit: r4(costo_bulto / factor), importe_c: centavos(bultos * costo_bulto), itbms: i.itbms === undefined ? p.itbms : Number(i.itbms), costo_antes: p.costo, stock_antes: p.stock, precio_c: this.precioVigente(p) };
+      return { producto_id: p.id, sku: p.sku, nombre: p.nombre, descripcion: texto(i.descripcion), bultos, factor, cantidad: r3(bultos * factor), costo_unit: r4(costo_bulto / factor), importe_c: centavos(bultos * costo_bulto), itbms: i.itbms === undefined ? p.itbms : Number(i.itbms), costo_antes: p.costo, stock_antes: p.stock, precio_c: this.precioVigente(p), venta_exenta: p.itbms === 0 };
     });
     exigir(tipo === 'solo_factura' || items.some((i) => i.cantidad > 0), 'La entrada no tiene productos');
     exigir(tipo === 'mercancia' || !items.length, 'Una entrada de solo factura no lleva productos');
     const calc_sub = items.reduce((a, i) => a + i.importe_c, 0), calc_itbms = items.reduce((a, i) => a + Math.round(i.importe_c * i.itbms / 100), 0);
     const sub_c = d.sub_c === undefined ? calc_sub : enteroC(d.sub_c, 'Subtotal'), itbms_c = d.itbms_c === undefined ? calc_itbms : enteroC(d.itbms_c, 'ITBMS');
     const total_c = d.total_c === undefined ? sub_c + itbms_c : enteroC(d.total_c, 'Total', { min: 1 });
-    // Si el negocio no recupera el ITBMS de sus compras, ese impuesto es parte del costo.
-    if (this.b.config('itbms_es_costo', '0') === '1') for (const i of items) i.costo_unit = r4(i.costo_unit * (1 + i.itbms / 100));
+    // El ITBMS pagado al proveedor solo se recupera si el negocio es contribuyente y el producto
+    // se vende gravado. En los demas casos es plata que se fue: forma parte del costo.
+    const cobra = this.cobraItbms();
+    for (const i of items) if (!cobra || i.venta_exenta) i.costo_unit = r4(i.costo_unit * (1 + i.itbms / 100));
     for (const i of items) { i.costo_despues = Nucleo.promedio(i.stock_antes, i.costo_antes, i.cantidad, i.costo_unit); i.margen = i.precio_c ? r3(1 - i.costo_despues * 100 / i.precio_c) : null; }
     return { tipo, items, sub_c, itbms_c, total_c, num_items: items.length, unidades: r3(items.reduce((a, i) => a + i.cantidad, 0)) };
   }
@@ -503,10 +507,48 @@ class Nucleo {
   }
   ajustes() { return this.b.todos('SELECT a.*,p.sku,p.nombre,u.nombre usuario FROM ajustes a JOIN productos p ON p.id=a.producto_id LEFT JOIN usuarios u ON u.id=a.usuario_id ORDER BY a.id DESC LIMIT 200'); }
 
+  // ================= ITBMS =================
+  // Codigo Fiscal, art. 1057-V, par. 9, y Decreto Ejecutivo 84 de 2005, arts. 5, 6 y 8.
+  cobraItbms() { return this.b.config('contribuyente_itbms', '0') === '1'; }
+  regimenItbms() {
+    const anio = this.hoy().slice(0, 4), LIMITE = 3600000, num = (k) => Number(this.b.config(k, '0')) || 0;
+    const venta = (a) => this.b.uno("SELECT COALESCE(SUM(sub_c),0) c FROM ventas WHERE anulada=0 AND substr(fecha,1,4)=?", String(a)).c;
+    const mes = Number(this.hoy().slice(5, 7)), alquiler = num('otros_ingresos_mes_c'), fuera = num('ingresos_fuera_' + anio);
+    const ventas_c = venta(anio), otros_c = alquiler * mes, anio_c = ventas_c + otros_c + fuera;
+    // Proyeccion simple: dias corridos del año. Lo de fuera del POS y los alquileres ya vienen por mes.
+    const dia = Math.round((Date.parse(this.hoy()) - Date.parse(anio + '-01-01')) / 864e5) + 1, dias = Number(anio) % 4 ? 365 : 366;
+    const primera = this.b.uno('SELECT MIN(fecha) f FROM ventas WHERE anulada=0').f, desde = primera && primera.slice(0, 4) === anio && !fuera ? Math.round((Date.parse(primera) - Date.parse(anio + '-01-01')) / 864e5) : 0;
+    const proyeccion_c = Math.round((ventas_c + fuera) + (ventas_c + fuera) / Math.max(1, dia - desde) * (dias - dia) + alquiler * 12);
+    const contribuyente = this.cobraItbms(), pct = Math.round(anio_c / LIMITE * 100);
+    let nivel = 'ok', mensaje = '';
+    if (!contribuyente && anio_c > LIMITE) { nivel = 'alto'; mensaje = 'Ya pasó de $36,000 este año. La norma dice que debe empezar a tributar ITBMS: llame al contador hoy y no active el cobro sin inscribirse.'; }
+    else if (!contribuyente && (pct >= 80 || (proyeccion_c > LIMITE && dia - desde >= 30))) { nivel = 'medio'; mensaje = pct >= 80 ? `Va por el ${pct}% del límite de $36,000. Hable con el contador antes de pasarlo.` : 'A este ritmo pasaría de $36,000 este año. Vaya hablando con el contador.'; }
+    return { contribuyente, anio, limite_c: LIMITE, ventas_c, otros_c, fuera_c: fuera, anio_c, proyeccion_c, pct, nivel, mensaje, alquiler_c: alquiler, desde: this.b.config('regimen_desde'), confirmado: this.b.config('regimen_confirmado', '0') === '1' };
+  }
+  cambiarRegimen(u, d) {
+    this.soloAdmin(u);
+    return this.b.tx(() => {
+      const antes = this.cobraItbms(), ahora = d.contribuyente === undefined ? antes : !!d.contribuyente;
+      if (antes !== ahora) { exigir(d.confirmo === true, 'Falta confirmar el cambio'); this.b.ponerConfig('regimen_desde', this.hoy()); }
+      this.b.ponerConfig('contribuyente_itbms', ahora ? 1 : 0); this.b.ponerConfig('regimen_confirmado', 1);
+      if (d.otros_ingresos_mes_c !== undefined) this.b.ponerConfig('otros_ingresos_mes_c', enteroC(d.otros_ingresos_mes_c, 'Alquileres por mes'));
+      if (d.ingresos_fuera_c !== undefined) this.b.ponerConfig('ingresos_fuera_' + this.hoy().slice(0, 4), enteroC(d.ingresos_fuera_c, 'Ventas fuera del POS'));
+      this.anotar(u, 'regimen_itbms', { antes, ahora, ...d }); return this.regimenItbms();
+    });
+  }
+  // Borrador para el contador. No es la declaracion: el Form. 430 tiene casos que el POS no conoce.
+  resumenItbms({ mes }) {
+    exigir(/^\d{4}-(0[1-9]|1[0-2])$/.test(texto(mes)), 'Mes inválido');
+    const ventas = this.b.todos('SELECT i.itbms tasa, SUM(i.sub_c) base_c, SUM(i.itbms_c) itbms_c FROM venta_items i JOIN ventas v ON v.id=i.venta_id WHERE v.anulada=0 AND substr(v.fecha,1,7)=? GROUP BY 1 ORDER BY 1', mes);
+    const compras = this.b.uno('SELECT COUNT(*) n, COALESCE(SUM(sub_c),0) base_c, COALESCE(SUM(itbms_c),0) itbms_c FROM entradas WHERE anulada=0 AND substr(fecha_factura,1,7)=?', mes);
+    return { mes, contribuyente: this.cobraItbms(), ventas, debito_c: ventas.reduce((a, v) => a + v.itbms_c, 0), compras };
+  }
+
   // ================= Resumen =================
   tablero() {
     const hoy = this.hoy(), mes = hoy.slice(0, 7), s = (sql, ...p) => this.b.uno(sql, ...p);
     return {
+      itbms: this.regimenItbms(),
       hoy: s('SELECT COUNT(*) n, COALESCE(SUM(total_c),0) c FROM ventas WHERE fecha=? AND anulada=0', hoy),
       mes: s("SELECT COUNT(*) n, COALESCE(SUM(sub_c),0) c FROM ventas WHERE substr(fecha,1,7)=? AND anulada=0", mes),
       utilidad_mes_c: s("SELECT COALESCE(SUM(i.sub_c-i.costo*i.cantidad*100),0) c FROM venta_items i JOIN ventas v ON v.id=i.venta_id WHERE substr(v.fecha,1,7)=? AND v.anulada=0", mes).c,

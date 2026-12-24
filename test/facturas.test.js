@@ -25,6 +25,20 @@ test('PDF digital: tabla, descuento, descripcion en varias lineas, total y CUFE'
 });
 test('PDF que no cuadra avisa; escaneado se detecta', async () => { a.match((await leerPdf(pdf('factura_no_cuadra.pdf'))).avisos.join(), /suman/); await a.rejects(leerPdf(pdf('escaneo.pdf')), cod('sin_texto')); });
 
+test('foto: lee la tabla, endereza y quita sombra; lo ilegible no lo inventa', async () => {
+  const { leerFoto, apagar } = require('../src/facturas/foto');
+  try {
+    const f = await leerFoto(pdf('foto_buena.jpg'), 'image/jpeg'); a.deepEqual(f.lineas.map((l) => [l.cantidad, l.importe_c, l.itbms]), [[4, 2600, 7], [10, 11250, 7], [1200, 252000, 0], [2, 2800, 7]]); a.equal(f.total_c, 269816); a.match(f.avisos[0], /Compare cada línea/);
+    const e = await leerFoto(pdf('escaneo.pdf'), 'application/pdf'); a.equal(e.lineas.length, 0); a.match(e.avisos[0], /no se pudo leer/);
+  } finally { await apagar(); }
+});
+T('foto en la bandeja: se lee sola, no toca inventario y una imagen rota no tumba nada', async (x) => {
+  const b = x.bandeja(); try {
+    const r = await b.recibir(x.admin, pdf('foto_buena.jpg')); a.equal(b.listar()[0].leyendo, true); await b.esperar(r.id); const f = b.abrir(r.id); a.equal(f.lineas.length, 4); a.equal(f.cufe, null); a.equal(f.proveedor_id, x.prov.id); a.equal(x.n.entradas().length, 0);
+    x.n.crearEntrada(x.admin, { tipo: 'solo_factura', proveedor_id: x.prov.id, factura: '001-4321', sub_c: 100, itbms_c: 0, total_c: 100 }); a.match(b.abrir(r.id).avisos[0], /ya hay una entrada/);
+    const m = await b.recibir(x.admin, Buffer.from([0xff, 0xd8, 0xff, 9, 9])); await b.esperar(m.id); a.match(b.abrir(m.id).avisos[0], /No se pudo leer/);
+  } finally { await b.cerrar(); }
+});
 T('flujo completo: recibir no toca inventario, aprobar si, y aprende los nombres', async (x) => {
   const { n, admin, prov, prod } = x, b = x.bandeja(), p = prod({ nombre: 'Tornillo goloso 1/4', codigos: [{ codigo: '7501234567890', factor: 100 }] });
   const r = await b.recibir(admin, xml(L)); let f = b.abrir(r.id); a.equal(f.proveedor_id, prov.id); a.equal(f.lineas[0].sugerido.producto_id, p.id); a.equal(f.lineas[0].sugerido.factor, 100); a.equal(f.lineas[1].sugerido, null); a.equal(n.producto(p.id).stock, 0);
@@ -45,5 +59,5 @@ T('recepcion: entra lo recibido, se debe lo facturado y queda anotado', async (x
 T('QR primero y XML despues se juntan; foto queda para escribir a mano', async (x) => {
   const b = x.bandeja(), q = b.porQr(x.admin, { codigo: 'https://x?chFE=' + CUFE }); a.equal(b.porQr(x.admin, { codigo: CUFE }).repetida, true);
   const r = await b.recibir(x.admin, xml(L)); a.equal(r.id, q.id); a.equal(r.mejorada, true); a.equal(b.abrir(q.id).lineas.length, 2);
-  const f = await b.recibir(x.admin, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2])); a.equal(b.abrir(f.id).origen, 'foto'); await a.rejects(b.recibir(x.admin, Buffer.from('MZ ejecutable')), /Solo se aceptan/);
+  const f = await b.recibir(x.admin, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2])); await b.esperar(f.id); a.equal(b.abrir(f.id).origen, 'foto'); await a.rejects(b.recibir(x.admin, Buffer.from('MZ ejecutable')), /Solo se aceptan/);
 });

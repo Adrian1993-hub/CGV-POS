@@ -19,12 +19,13 @@ else {
       win = new BrowserWindow({ width: 1280, height: 800, title: 'CGV POS', show: !PRUEBA, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
       win.setMenuBarVisibility(false);
       win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(origen + '/')) e.preventDefault(); });
-      win.webContents.setWindowOpenHandler(({ url }) => { if (url === 'about:blank' || url.startsWith('blob:' + origen)) return { action: 'allow' }; if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' }; });
+      win.webContents.setWindowOpenHandler(({ url }) => { if (url === 'about:blank' || url === origen + '/manual.html' || url.startsWith('blob:' + origen)) return { action: 'allow' }; if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' }; });
       await win.loadURL(origen + '/');
       if (PRUEBA) {
         const t = await win.webContents.executeJavaScript('new Promise(r=>setTimeout(()=>r(document.body.innerText),1500))');
         srv.nucleo.iniciar({ nombre: 'Prueba', pin: '4829' }); srv.nucleo.b.respaldar('manual');
-        const ok = /administrador/i.test(t); console.log(ok ? 'PRUEBA OK' : 'PRUEBA FALLO: ' + t, 'electron', process.versions.electron, 'node', process.versions.node);
+        const { leerFoto, apagar } = require('./facturas/foto'), foto = await leerFoto(require('fs').readFileSync(path.join(__dirname, '..', 'assets', 'foto_prueba.jpg')), 'image/jpeg'); await apagar();
+        const ok = /administrador/i.test(t) && foto.lineas.length === 4 && foto.total_c === 269816; if (!ok) console.log(JSON.stringify(foto).slice(0, 800)); console.log(ok ? 'PRUEBA OK' : 'PRUEBA FALLO: ' + t, 'electron', process.versions.electron, 'node', process.versions.node);
         await srv.detener(); app.exit(ok ? 0 : 1);
       }
     } catch (e) {

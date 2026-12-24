@@ -5,6 +5,7 @@ const DIA = 864e5;
 function nuevo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cgv-')), reloj = { t: Date.parse('2026-12-10T15:00:00Z') };
   const n = new Nucleo(dir, { ahora: () => (reloj.t += 1000) }), admin = n.iniciar({ nombre: 'Adrian', pin: '4829' });
+  n.cambiarRegimen(admin, { contribuyente: true, confirmo: true }); // casi todas las pruebas usan impuesto; las del otro regimen lo apagan
   const prov = n.guardarProveedor(admin, { nombre: 'Distribuidora Prueba', ruc: '155-222-333' });
   const prod = (x = {}) => n.guardarProducto(admin, { sku: 'P' + Math.random().toString(36).slice(2, 8), nombre: 'Producto', precio_c: 1000, itbms: 7, ...x });
   return { dir, reloj, n, admin, prov, prod, bandeja: () => new Bandeja(n, dir), fin: () => { try { n.cerrar(); } catch {} fs.rmSync(dir, { recursive: true, force: true }); } };

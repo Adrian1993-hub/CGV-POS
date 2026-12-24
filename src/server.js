@@ -43,11 +43,11 @@ function crearServidor({ dataDir, puerto = 3030, host = '0.0.0.0', ahora = Date.
   };
   // Con sesion: (usuario, datos, contexto)
   const acciones = {
-    yo: (u) => ({ usuario: u, listas: { metodos: N.METODOS, salidas: N.CATEGORIAS_SALIDA, ajustes: N.TIPOS_AJUSTE, unidades: N.UNIDADES, categorias: N.CATEGORIAS } }),
+    yo: (u) => ({ usuario: u, cobra_itbms: n.cobraItbms(), listas: { metodos: N.METODOS, salidas: N.CATEGORIAS_SALIDA, ajustes: N.TIPOS_AJUSTE, unidades: N.UNIDADES, categorias: N.CATEGORIAS } }),
     salir: (u, d, c) => { sesiones.delete(c.token); }, cambiarPin: (u, d) => n.cambiarPin(u, d),
     usuarios: () => n.usuarios(), crearUsuario: (u, d) => n.crearUsuario(u, d),
     editarUsuario: (u, d) => { const r = n.editarUsuario(u, d); for (const [k, s] of sesiones) if (s.id === r.id && r.id !== u.id) sesiones.delete(k); return r; },
-    tablero: () => n.tablero(), auditoria: (u) => { n.soloAdmin(u); return n.auditoria(); },
+    tablero: (u) => { const t = n.tablero(); if (u.rol !== 'admin') delete t.itbms; return t; }, auditoria: (u) => { n.soloAdmin(u); return n.auditoria(); },
     productos: (u, d) => n.buscarProductos(d), producto: (u, d) => n.producto(d.id), porCodigo: (u, d) => n.porCodigo(d.codigo), guardarProducto: (u, d) => n.guardarProducto(u, d), kardex: (u, d) => n.kardex(d.id),
     clientes: () => n.clientes(), guardarCliente: (u, d) => n.guardarCliente(u, d), proveedores: () => n.proveedores(), guardarProveedor: (u, d) => n.guardarProveedor(u, d),
     caja: () => n.cajaActual(), cajas: () => n.cajas(), abrirCaja: (u, d) => n.abrirCaja(u, d), cerrarCaja: (u, d) => { const r = n.cerrarCaja(u, d); return { ...r, respaldo: respaldoAuto('cierre') }; },
@@ -56,21 +56,22 @@ function crearServidor({ dataDir, puerto = 3030, host = '0.0.0.0', ahora = Date.
     deudas: (u, d) => n.deudas(d), abonos: (u, d) => n.abonos(d.deuda_id), abonar: (u, d) => n.abonar(u, d), anularAbono: (u, d) => n.anularAbono(u, d),
     previsualizarEntrada: (u, d) => n.previsualizarEntrada(d), crearEntrada: (u, d) => n.crearEntrada(u, d), entradas: () => n.entradas(), entrada: (u, d) => n.entrada(d.id), anularEntrada: (u, d) => n.anularEntrada(u, d),
     ajustar: (u, d) => n.ajustar(u, d), ajustes: () => n.ajustes(), anularAjuste: (u, d) => n.anularAjuste(u, d),
-    bandeja: (u, d) => bandeja.listar(d), facturaQr: (u, d) => bandeja.porQr(u, d), factura: (u, d) => bandeja.abrir(d.id), previsualizarFactura: (u, d) => bandeja.previsualizar(d), aprobarFactura: (u, d) => bandeja.aprobar(u, d), descartarFactura: (u, d) => bandeja.descartar(u, d),
-    config: (u) => { n.soloAdmin(u); return { itbms_es_costo: n.b.config('itbms_es_costo', '0'), dias_credito_cliente: n.b.config('dias_credito_cliente', '30'), carpeta_respaldo: n.b.config('carpeta_respaldo'), excel_admin: fs.existsSync(plantillaAdm), carpeta_datos: dataDir }; },
+    bandeja: (u, d) => bandeja.listar(d), facturaQr: (u, d) => bandeja.porQr(u, d), factura: async (u, d) => { await bandeja.esperar(d.id); return bandeja.abrir(d.id); }, leerFoto: async (u, d) => { bandeja.releer(d.id); await bandeja.esperar(d.id); return bandeja.abrir(d.id); }, previsualizarFactura: (u, d) => bandeja.previsualizar(d), aprobarFactura: (u, d) => bandeja.aprobar(u, d), descartarFactura: (u, d) => bandeja.descartar(u, d),
+    config: (u) => { n.soloAdmin(u); return { itbms: n.regimenItbms(), dias_credito_cliente: n.b.config('dias_credito_cliente', '30'), carpeta_respaldo: n.b.config('carpeta_respaldo'), excel_admin: fs.existsSync(plantillaAdm), carpeta_datos: dataDir }; },
     guardarConfig: (u, d, c) => {
       n.soloAdmin(u); soloPc(c);
       if (d.carpeta_respaldo) exigir(path.isAbsolute(d.carpeta_respaldo), 'Escriba la ruta completa de la carpeta, por ejemplo C:\\Users\\CGV\\Google Drive\\Respaldos');
       exigir(d.dias_credito_cliente === undefined || /^\d{1,3}$/.test(String(d.dias_credito_cliente)), 'Días de crédito inválidos');
-      n.b.tx(() => { for (const k of ['itbms_es_costo', 'dias_credito_cliente', 'carpeta_respaldo']) if (d[k] !== undefined) n.b.ponerConfig(k, d[k]); n.anotar(u, 'config', d); });
+      n.b.tx(() => { for (const k of ['dias_credito_cliente', 'carpeta_respaldo']) if (d[k] !== undefined) n.b.ponerConfig(k, d[k]); n.anotar(u, 'config', d); });
     },
+    cambiarRegimen: (u, d, c) => { soloPc(c); return n.cambiarRegimen(u, d); }, resumenItbms: (u, d) => { n.soloAdmin(u); return n.resumenItbms(d); },
     respaldos: (u) => { n.soloAdmin(u); return n.b.listarRespaldos(); }, respaldar: (u) => { n.soloAdmin(u); return n.b.respaldar('manual'); },
     compararRespaldo: (u, d) => { n.soloAdmin(u); return n.b.compararRespaldo(rutaRespaldo(d.archivo)); },
     restaurar: (u, d, c) => { n.soloAdmin(u); soloPc(c); const r = n.b.restaurar(rutaRespaldo(d.archivo), { aceptoPerder: d.acepto_perder === true }); n.anotar(null, 'restaurado', { archivo: d.archivo, por: u.nombre, previo: r.previo }); sesiones.clear(); return r; },
   };
   const descargas = {
     'factura-libre': async () => {
-      const ps = n.b.todos('SELECT id FROM productos WHERE activo=1 ORDER BY sku').map((p) => desdePos(n.producto(p.id)));
+      const ps = n.b.todos('SELECT id FROM productos WHERE activo=1 ORDER BY sku').map((p) => desdePos(n.producto(p.id), n.cobraItbms()));
       exigir(ps.length, 'No hay productos para exportar');
       const r = await exportarProductos(ps); if (!r.ok) throw new ErrorNegocio('Hay productos que Factura Libre no aceptaría', 'fl', { errores: r.errores });
       return [`CGV_FacturaLibre_${n.hoy()}.xlsx`, r.buffer];
@@ -130,7 +131,7 @@ function crearServidor({ dataDir, puerto = 3030, host = '0.0.0.0', ahora = Date.
   });
   return { nucleo: n, bandeja, server,
     iniciar: () => new Promise((ok, mal) => { server.once('error', mal); server.listen(puerto, host, () => ok(server.address().port)); }),
-    detener: () => new Promise((ok) => { clearInterval(reloj); server.close(() => { n.cerrar(); ok(); }); server.closeAllConnections(); }) };
+    detener: () => new Promise((ok) => { clearInterval(reloj); bandeja.cerrar(); server.close(() => { n.cerrar(); ok(); }); server.closeAllConnections(); }) };
 }
 module.exports = { crearServidor, ipsLocales, detectar };
 

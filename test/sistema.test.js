@@ -18,11 +18,11 @@ test('Excel Administrativo: columnas, fechas reales y sin contar doble', async (
 test('Factura Libre: 10 columnas, valores permitidos y sin ejemplos', async () => {
   const x = nuevo();
   try {
-    const ps = [x.prod({ sku: 'M1', categoria: 'Ferretería', codigos: [{ codigo: '7501234567890' }, { codigo: '999999999', factor: 12 }] }), x.prod({ sku: 'A', itbms: 0, unidad: 'lb', precio_c: 75 }), x.prod({ sku: 'S', es_servicio: 1, unidad: 'Hora' })].map(desdePos);
+    const ps = [x.prod({ sku: 'M1', categoria: 'Ferretería', codigos: [{ codigo: '7501234567890' }, { codigo: '999999999', factor: 12 }] }), x.prod({ sku: 'A', itbms: 0, unidad: 'lb', precio_c: 75 }), x.prod({ sku: 'S', es_servicio: 1, unidad: 'Hora' })].map((p) => desdePos(p, true));
     const r = await exportarProductos(ps); a.equal(r.ok, true, JSON.stringify(r.errores)); const w = await abrir(r.buffer), ws = w.getWorksheet('Productos'), fila = (i) => ws.getRow(i).values.slice(1);
     a.deepEqual(w.worksheets.map((s) => s.name), ['Instrucciones', 'Productos', 'Valores Permitidos']); a.equal(ws.actualRowCount, 4); const o = (await cargarPlantilla()).ws; a.deepEqual(fila(1), o.getRow(1).values.slice(1));
     a.deepEqual(fila(2).filter((v) => v != null), ['M1', 'Producto', 'Hardware', 'NO', '10.00', 'USD', 'ITBMS7', 'und', '7501234567890']); a.equal(ws.getRow(3).getCell(8).value, 'NOTAX'); a.equal(ws.getRow(4).getCell(5).value, 'SI');
-    const m = await exportarProductos([ps[0], ps[0], { ...ps[1], unidad: 'saco' }]); a.equal(m.ok, false); a.deepEqual(m.errores.map((e) => e.campo), ['sku', 'unidad']);
+    a.equal(desdePos(x.n.buscarProductos({ q: 'M1' })[0], false).impuesto, 'NOTAX'); const m = await exportarProductos([ps[0], ps[0], { ...ps[1], unidad: 'saco' }]); a.equal(m.ok, false); a.deepEqual(m.errores.map((e) => e.campo), ['sku', 'unidad']);
   } finally { x.fin(); }
 });
 test('servidor: sesion, permisos, subida, descargas y puertas cerradas', async () => {

@@ -11,9 +11,9 @@ Punto de venta e inventario de Comerciales García Vanegas. Programa de Windows 
 
 ## Reglas
 
-- El precio se escribe sin ITBMS; el impuesto se suma al cobrar.
+- ITBMS apagado de fábrica (no contribuyente): no se cobra y el que se paga al proveedor es costo. Se enciende en Ajustes; entonces se suma al precio al cobrar.
 - Ninguna factura de proveedor cambia el inventario hasta que una persona la aprueba.
-- XML: exacto. PDF digital: se lee y se comprueba que las líneas sumen el total. Foto, PDF escaneado y QR: quedan en la bandeja y las líneas se escriben viendo la imagen.
+- XML: exacto. PDF digital: se lee y se comprueba que las líneas sumen el total. Foto y PDF escaneado: se leen en la misma PC, sin internet, y pueden traer errores. QR: solo identifica la factura.
 - Anular deja rastro y devuelve inventario, costo y dinero. Un cierre de caja ya hecho no se altera: el dinero devuelto sale de la caja de hoy.
 - Si se olvida cerrar la caja, queda "sin contar" hasta que alguien cuente.
 - Los comprobantes que imprime son **no fiscales**; lo fiscal lo emite Factura Libre.

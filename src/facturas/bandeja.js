@@ -7,6 +7,8 @@ const path = require('path');
 const { exigir, texto, norm, numero } = require('../core/util');
 const { leerXml, cufeDe } = require('./xml');
 const { leerPdf } = require('./pdf');
+const { leerFoto, apagar } = require('./foto');
+const LEYENDO = 'Leyendo la imagen…';
 
 const TIPOS = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/heic': '.heic', 'image/heif': '.heif', 'text/xml': '.xml', 'application/xml': '.xml' };
 // Se mira el contenido, no el nombre: los telefonos a veces mandan el tipo mal o vacio.
@@ -23,7 +25,7 @@ function detectar(b) {
 const vacia = (metodo, avisos = []) => ({ metodo, cufe: null, proveedor: { nombre: '', ruc: '' }, factura: '', fecha: '', sub_c: 0, itbms_c: 0, total_c: 0, lineas: [], avisos });
 
 class Bandeja {
-  constructor(nucleo, dir) { this.n = nucleo; this.b = nucleo.b; this.dir = path.join(dir, 'facturas'); fs.mkdirSync(this.dir, { recursive: true }); }
+  constructor(nucleo, dir) { this.n = nucleo; this.b = nucleo.b; this.leyendo = new Map(); this.cerrada = false; this.dir = path.join(dir, 'facturas'); fs.mkdirSync(this.dir, { recursive: true }); }
 
   async recibir(u, buffer) {
     exigir(buffer.length, 'El archivo está vacío');
@@ -33,8 +35,8 @@ class Bandeja {
     if (ya) return { id: ya.id, repetida: true, estado: ya.estado };
     let d;
     if (mime === 'application/xml') d = leerXml(buffer);
-    else if (mime === 'application/pdf') { try { d = await leerPdf(buffer); } catch (e) { if (e.codigo !== 'sin_texto') throw e; d = vacia('escaneo', ['PDF escaneado: no trae texto. Escriba las líneas viendo la imagen, o consiga el XML con el proveedor.']); } }
-    else d = vacia('foto', ['Foto recibida. Escriba las líneas viendo la imagen, o consiga el XML con el proveedor.']);
+    else if (mime === 'application/pdf') { try { d = await leerPdf(buffer); } catch (e) { if (e.codigo !== 'sin_texto') throw e; d = vacia('foto', [LEYENDO]); } }
+    else d = vacia('foto', [LEYENDO]);
     const origen = { 'application/xml': 'xml', 'application/pdf': 'pdf' }[mime] || 'foto';
     if (d.cufe) {
       const e = this.b.uno('SELECT id FROM entradas WHERE cufe=? AND anulada=0', d.cufe);
@@ -46,8 +48,22 @@ class Bandeja {
     }
     const archivo = this._guardar(hash, mime, buffer);
     const id = this.b.insertar('bandeja', { ts: this.n.ahora(), origen, archivo, mime, hash, cufe: d.cufe, datos: JSON.stringify(d), usuario_id: u.id });
-    this.n.anotar(u, 'factura_recibida', { id, origen }); return { id, origen, lineas: d.lineas.length, avisos: d.avisos };
+    this.n.anotar(u, 'factura_recibida', { id, origen }); if (d.metodo === 'foto') this._leer(id, buffer, mime);
+    return { id, origen, lineas: d.lineas.length, avisos: d.avisos };
   }
+  // La foto se lee en segundo plano: el telefono no espera y la caja sigue vendiendo.
+  _leer(id, buffer, mime) {
+    const t = leerFoto(buffer, mime).catch((e) => vacia('foto', ['No se pudo leer la imagen (' + e.message + '). Escriba las líneas viéndola.'])).then((d) => {
+      if (this.cerrada) return; const f = this.b.uno("SELECT datos FROM bandeja WHERE id=? AND estado='pendiente'", id); if (!f || JSON.parse(f.datos).metodo !== 'foto') return;
+      if (d.cufe && (this.b.uno("SELECT 1 x FROM bandeja WHERE cufe=? AND id<>? AND estado<>'descartada'", d.cufe, id) || this.b.uno('SELECT 1 x FROM entradas WHERE cufe=? AND anulada=0', d.cufe))) d.avisos.unshift('OJO: parece que esta factura ya está en el sistema (mismo CUFE).');
+      // El CUFE leido de una foto puede traer letras cambiadas: sirve de aviso, no de identificacion.
+      d.cufe = null; this.b.correr('UPDATE bandeja SET datos=? WHERE id=?', JSON.stringify(d), id);
+    }).finally(() => { if (this.leyendo.get(id) === t) this.leyendo.delete(id); });
+    this.leyendo.set(id, t);
+  }
+  esperar(id) { return this.leyendo.get(Number(id)); }
+  releer(id) { const r = this.n.buscarId('bandeja', id, 'La factura'); exigir(r.estado === 'pendiente' && r.archivo && r.mime !== 'application/xml', 'No hay imagen para leer'); if (!this.leyendo.has(r.id)) this._leer(r.id, fs.readFileSync(path.join(this.dir, r.archivo)), r.mime); }
+  cerrar() { this.cerrada = true; return apagar(); }
   _guardar(hash, mime, buffer) { const f = hash.slice(0, 24) + TIPOS[mime]; fs.writeFileSync(path.join(this.dir, f), buffer); return f; }
 
   porQr(u, { codigo }) {
@@ -59,14 +75,18 @@ class Bandeja {
   }
   listar({ estado = 'pendiente' } = {}) {
     return this.b.todos('SELECT b.*,u.nombre usuario FROM bandeja b LEFT JOIN usuarios u ON u.id=b.usuario_id WHERE estado=? ORDER BY b.id DESC LIMIT 200', estado)
-      .map((r) => { const d = JSON.parse(r.datos); return { id: r.id, ts: r.ts, origen: r.origen, mime: r.mime, usuario: r.usuario, entrada_id: r.entrada_id, proveedor: d.proveedor.nombre || d.proveedor.ruc, factura: d.factura, total_c: d.total_c, lineas: d.lineas.length, avisos: d.avisos.length }; });
+      .map((r) => { const d = JSON.parse(r.datos); return { id: r.id, ts: r.ts, origen: r.origen, mime: r.mime, usuario: r.usuario, entrada_id: r.entrada_id, proveedor: d.proveedor.nombre || d.proveedor.ruc, factura: d.factura, total_c: d.total_c, lineas: d.lineas.length, avisos: d.avisos.length, leyendo: this.leyendo.has(r.id) }; });
   }
   archivo(id) { const r = this.n.buscarId('bandeja', id, 'La factura'); exigir(r.archivo, 'Sin archivo', 'no_existe'); return { ruta: path.join(this.dir, r.archivo), mime: r.mime }; }
 
   // Devuelve la factura con el proveedor y el producto propuesto para cada linea.
   abrir(id) {
     const r = this.n.buscarId('bandeja', id, 'La factura'), d = JSON.parse(r.datos);
-    return { id: r.id, estado: r.estado, origen: r.origen, mime: r.mime, tiene_archivo: !!r.archivo, entrada_id: r.entrada_id, ...d, ...this.emparejar(d) };
+    const e = this.emparejar(d), limpio = (x) => texto(x).replace(/^[0\s-]+/, '');
+    // El numero se compara sin ceros a la izquierda ni punto de facturacion ("001-0000004321" = "4321").
+    const ya = e.proveedor_id && d.factura && r.estado === 'pendiente' && this.b.todos('SELECT id,factura FROM entradas WHERE proveedor_id=? AND anulada=0', e.proveedor_id).find((x) => x.factura && limpio(x.factura.split('-').pop()) === limpio(d.factura.split('-').pop()));
+    if (ya) d.avisos.unshift(`OJO: ya hay una entrada de este proveedor con la factura ${ya.factura} (entrada ${ya.id}). Puede ser la misma.`);
+    return { id: r.id, estado: r.estado, origen: r.origen, mime: r.mime, tiene_archivo: !!r.archivo, entrada_id: r.entrada_id, ...d, ...e };
   }
   emparejar(d, proveedor_id) {
     const prov = proveedor_id ? this.b.uno('SELECT * FROM proveedores WHERE id=?', Number(proveedor_id)) : ((d.proveedor.ruc && this.b.uno('SELECT * FROM proveedores WHERE ruc=?', d.proveedor.ruc)) || (d.proveedor.nombre && this.b.uno('SELECT * FROM proveedores WHERE nombre=?', d.proveedor.nombre)) || null);

@@ -99,7 +99,23 @@ T('compra pagada de caja: salida, CxP por el resto y anulacion', ({ n, admin, pr
   a.throws(() => n.crearEntrada(admin, { proveedor_id: prov.id, factura: 'f9', items: [{ producto_id: p.id, bultos: 1, costo_bulto: 10 }] }), cod('factura_repetida'));
   n.cerrarCaja(admin, { id: cj.id, contado_c: 1500 }); reloj.t += DIA; n.abrirCaja(admin, { inicial_c: 0 }); n.anularEntrada(admin, { id: e.id, motivo: 'x' }); a.equal(n.cajaActual().resumen.esperado_c, 500); a.equal(n.producto(p.id).stock, 0);
 });
-T('ITBMS como costo cuando el negocio no lo recupera', ({ n, prod }) => { const p = prod(); n.b.ponerConfig('itbms_es_costo', 1); a.equal(n.previsualizarEntrada({ items: [{ producto_id: p.id, bultos: 1, costo_bulto: 10 }] }).items[0].costo_unit, 10.7); });
+T('ITBMS: apagado no cobra, lo pagado al proveedor es costo, y prender no toca ventas viejas', ({ n, admin, prod, prov }) => {
+  const p = prod({ stock_inicial: 0, precio_c: 1500 }), ex = prod({ itbms: 0 }), ent = (q) => n.previsualizarEntrada({ items: [{ producto_id: q.id, bultos: 1, costo_bulto: 10, itbms: 7 }] }).items[0].costo_unit;
+  a.equal(ent(p), 10); a.equal(ent(ex), 10.7, 'si se vende exento no hay credito fiscal');
+  a.throws(() => n.cambiarRegimen(admin, { contribuyente: false }), /confirmar/); n.cambiarRegimen(admin, { contribuyente: false, confirmo: true }); a.equal(ent(p), 10.7);
+  n.crearEntrada(admin, { proveedor_id: prov.id, items: [{ producto_id: p.id, bultos: 5, costo_bulto: 10 }] }); a.equal(n.producto(p.id).costo, 10.7); n.abrirCaja(admin, { inicial_c: 0 });
+  const v = n.vender(admin, { items: [{ producto_id: p.id, cantidad: 1 }], metodo: 'efectivo' }); a.equal(v.itbms_c, 0); a.equal(v.total_c, 1500); a.equal(n.producto(p.id).itbms, 7, 'el producto recuerda su tasa');
+  n.cambiarRegimen(admin, { contribuyente: true, confirmo: true }); a.equal(n.venta(v.id).total_c, 1500); a.equal(n.vender(admin, { items: [{ producto_id: p.id, cantidad: 1 }], metodo: 'efectivo' }).total_c, 1605);
+  const r = n.resumenItbms({ mes: '2026-12' }); a.deepEqual(r.ventas.map((x) => [x.tasa, x.base_c, x.itbms_c]), [[0, 1500, 0], [7, 1500, 105]]); a.equal(r.compras.itbms_c, 350);
+  const e = n.crearUsuario(admin, { nombre: 'E', pin: '7391', rol: 'cajero' }); a.throws(() => n.cambiarRegimen(e, { contribuyente: false, confirmo: true }), cod('permiso'));
+});
+T('limite de $36,000: suma alquileres y ventas fuera del POS, avisa al 80% y al pasarlo', ({ n, admin, prod }) => {
+  const p = prod({ precio_c: 100000, es_servicio: 1 }); n.cambiarRegimen(admin, { contribuyente: false, confirmo: true, otros_ingresos_mes_c: 50000, ingresos_fuera_c: 2000000 }); n.abrirCaja(admin, { inicial_c: 0 });
+  a.equal(n.regimenItbms().anio_c, 2600000); a.equal(n.regimenItbms().pct, 72);
+  n.vender(admin, { items: [{ producto_id: p.id, cantidad: 3 }], metodo: 'yappy' }); a.equal(n.regimenItbms().nivel, 'medio');
+  n.vender(admin, { items: [{ producto_id: p.id, cantidad: 7 }], metodo: 'yappy' }); a.equal(n.regimenItbms().anio_c, 3600000); a.notEqual(n.regimenItbms().nivel, 'alto', 'exactamente 36,000 no lo supera');
+  const v = n.vender(admin, { items: [{ producto_id: p.id, cantidad: 1 }], metodo: 'yappy' }); a.equal(n.regimenItbms().nivel, 'alto'); n.anularVenta(admin, { id: v.id, motivo: 'x' }); a.notEqual(n.regimenItbms().nivel, 'alto');
+});
 T('kardex siempre cuadra con el stock (300 operaciones al azar)', ({ n, admin, prod, prov, reloj }) => {
   let s = 7; const r = (m) => (s = (s * 1103515245 + 12345) % 2147483648) % m; const ps = [1, 2, 3].map(() => prod({ stock_inicial: 20, costo: 3 })), vs = [], es = [], as = [];
   n.abrirCaja(admin, { inicial_c: 100000 });
